@@ -45,3 +45,54 @@ a {
   font-size: 0.875rem;
   color: #57606a;
 }
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.site-auth {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.9375rem;
+}
+
+.login-box {
+  display: grid;
+  gap: 24px;
+  max-width: 360px;
+}
+
+.form-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.form-stack h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.form-stack label {
+  display: grid;
+  gap: 4px;
+}
+
+.button-row {
+  display: flex;
+  gap: 12px;
+}
+
+input,
+button {
+  font: inherit;
+  padding: 6px 10px;
+}
+
+.message {
+  margin: 0;
+  color: #b42318;
+}
