@@ -284,6 +284,12 @@ curl -s "$SUPABASE_URL/rest/v1/rpc/qz_start_attempt" \
 | S-X5 | [API] 오류 응답 전체 | SQL 문, 키, 다른 사용자의 데이터가 없다 |
 | S-X6 | [화면] 깃허브 로그인 복귀 주소를 바꾼 요청(`redirectTo`에 다른 도메인) | Supabase Redirect URLs에 없는 주소로는 가지 않는다 |
 | S-X7 | [SQL] 모든 `qz_` 테이블의 RLS 켜짐, `anon`·`authenticated`의 INSERT·UPDATE·DELETE 권한 없음, `qz_` 함수가 모두 `SECURITY DEFINER`이고 `search_path`가 비어 있음 | 모두 그렇다 |
+| S-X8 | [SQL/API] 판단 기준·근거의 출처를 탭·전각 공백으로, 근거 문장을 줄바꿈 한 글자로, 선택지를 「A」와 「A+탭」·전각 공백으로 저장한 뒤 승인 (리뷰어 1차 지적 1) | 모두 「막힘」 |
+| S-X9 | [SQL/API] 자료에 있는 문장을 앞뒤 줄바꿈과 함께 근거로 저장한 뒤 승인 (리뷰어 1차 지적 2, R-A3 보강) | 승인됨 |
+| S-X10 | [API] 외부인이 `qz_contests?select=setter_id` (리뷰어 1차 지적 5) | 사용자 번호가 나오지 않는다 |
+| S-X11 | [SQL/API] 출제자가 `rpc/qz_save_source`에 100만 자, `rpc/qz_save_question`에 아주 긴 본문 (리뷰어 1차 지적 7) | 「막힘」 |
+| S-X12 | [API] `rpc/qz_submit_attempt`에 같은 문항 ID를 대소문자만 바꿔 두 번 (리뷰어 1차 지적 9) | 「막힘」으로 시작하는 오류, Postgres 원문 오류 없음 |
+| S-X13 | [설정] Supabase Auth의 이메일 가입(`/auth/v1/signup`)이 꺼져 있음 (리뷰어 1차 지적 3) | 가입이 거절된다 |
 
 ### 5.4 리뷰어 에이전트 [공고 §1.2, §3.3-5]
 
