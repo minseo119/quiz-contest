@@ -96,3 +96,54 @@ button {
   margin: 0;
   color: #b42318;
 }
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.button-link {
+  padding: 6px 12px;
+  border: 1px solid #0b5cad;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.contest-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.contest-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #eaeef2;
+}
+
+.status {
+  font-size: 0.8125rem;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eaeef2;
+}
+
+.status-running {
+  background: #dafbe1;
+}
+
+.muted {
+  color: #57606a;
+  font-size: 0.875rem;
+}
+
+.narrow {
+  max-width: 420px;
+}
