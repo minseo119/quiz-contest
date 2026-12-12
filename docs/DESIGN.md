@@ -55,7 +55,7 @@ flowchart LR
 | `NEXT_PUBLIC_SUPABASE_URL` | Vercel, `.env.local` | 됨(공개 값) | Supabase 프로젝트 주소 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Vercel, `.env.local` | 됨(공개 값) | publishable 키(옛 이름 anon 키) [공고 §4.1-3] |
 | `OPENROUTER_API_KEY` | Vercel, `.env.local` | **안 됨** | 오픈라우터 호출 |
-| `OPENROUTER_MODEL` | Vercel, `.env.local` | 안 됨 | 쓸 무료 모델 ID 【미정】7.2 |
+| `OPENROUTER_MODEL` | Vercel, `.env.local` | 안 됨 | (선택) 쓸 무료 모델 ID를 쉼표로. 비우면 7.2의 기본 순서 |
 | `NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA` | Vercel이 자동으로 넣음 | 됨 | `build-sha` 표시 [공고 §2.6.9] |
 
 - `.env.local`은 `.gitignore`에 넣고 커밋하지 않는다. [공고 §3.2-3, CLAUDE.md 규칙 3·4]
@@ -498,7 +498,8 @@ erDiagram
 ### 7.2 모델과 프롬프트
 
 - 【설계 결정】 오픈라우터의 **무료 모델**(모델 ID가 `:free`로 끝나는 것)을 쓴다. 모델 ID는 `OPENROUTER_MODEL` 환경 변수로 바꿀 수 있게 한다.
-- 【미정】 어느 무료 모델을 쓸지는 구현할 때 실제로 호출해 한국어 JSON 응답이 되는지 보고 정한다.
+- 【설계 결정】 기본 순서: `nvidia/nemotron-3.5-super-vl:free` → 실패하면 `google/gemma-4-26b-a4b-it:free`. 둘 다 실패하면 7.3의 실패 처리. `OPENROUTER_MODEL`에 `:free` 모델을 쉼표로 적으면 그 순서를 쓴다(유료 모델 ID는 버림). 모델 하나의 시간 제한은 25초, API 경로의 `maxDuration`은 60초. (T10)
+  - 이 두 모델이 실제로 한국어 JSON을 돌려주는지는 배포 앱에서 확인한다(개발 컨테이너에서는 openrouter.ai에 닿지 않음).
 - 【설계 결정】 한 번에 초안을 **최대 3개** 요청한다. 까닭: 무료 모델의 호출 횟수 제한 안에서 한 번 누를 때 쓸 만한 수.
 - 프롬프트에 요구할 것: 자료 안의 문장을 **그대로** 근거 문장으로 쓸 것, 출처, 최상급 표현을 쓰면 판단 기준, 서로 다른 선택지 4개, 정답 번호. 응답은 JSON 배열.
 

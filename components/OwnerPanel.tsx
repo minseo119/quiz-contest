@@ -6,6 +6,7 @@ import ContestEditor from "./ContestEditor";
 import SourceEditor from "./SourceEditor";
 import QuestionForm from "./QuestionForm";
 import QuestionCard from "./QuestionCard";
+import AiDraftButton from "./AiDraftButton";
 import type { Question } from "@/lib/question";
 
 // 대회 화면 가운데 그 대회의 출제자에게만 보이는 부분: 대회 고치기, 자료, 문항 넣기, 문항 카드.
@@ -28,6 +29,8 @@ export default function OwnerPanel({
   const [result, setResult] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Question | null>(null);
+  // 자료 칸의 글은 AI 초안 단추도 쓰므로 여기서 갖는다.
+  const [source, setSource] = useState(sourceText);
 
   function onResult(message: string, okNotice = "") {
     setResult(message);
@@ -44,9 +47,9 @@ export default function OwnerPanel({
         onResult={onResult}
       />
 
-      <SourceEditor contestId={contestId} initialText={sourceText} onResult={onResult} />
+      <SourceEditor contestId={contestId} text={source} setText={setSource} onResult={onResult} />
 
-      {/* AI 초안(ai-draft)은 T10에서 이 자리에 더한다. */}
+      <AiDraftButton contestId={contestId} sourceText={source} onResult={onResult} />
 
       <QuestionForm
         key={editing?.id ?? "new"}

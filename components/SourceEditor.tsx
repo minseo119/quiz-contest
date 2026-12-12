@@ -9,15 +9,16 @@ import { callRpc } from "@/lib/rpc";
 // 저장은 DB 함수 qz_save_source가 하며, 시작 뒤이거나 자기 대회가 아니면 「막힘」을 돌려준다.
 export default function SourceEditor({
   contestId,
-  initialText,
+  text,
+  setText,
   onResult,
 }: {
   contestId: string;
-  initialText: string;
+  text: string;
+  setText: (value: string) => void;
   onResult: (message: string, notice?: string) => void;
 }) {
   const router = useRouter();
-  const [text, setText] = useState(initialText);
   const [busy, setBusy] = useState(false);
 
   async function onSave() {
