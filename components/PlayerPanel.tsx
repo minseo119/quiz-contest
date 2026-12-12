@@ -10,6 +10,7 @@ import ResultMessage from "./ResultMessage";
 // 대회 화면 가운데 응시자에게 보이는 부분. [설계 2.2, 5.2, 5.3]
 // - 이 대회 응시가 없으면 start-attempt. 시작 전·끝난 뒤·문항 수가 안 맞으면 누를 때 DB가 「막힘」을 돌려준다.
 // - 이미 시작한 응시가 있으면 start-attempt를 두지 않고 「이어 풀기」 링크(표지 없음)를 둔다.
+// - 제출했으면 내 답안 화면으로 가는 my-answers-link를 둔다. [공고 §2.6.7]
 export default function PlayerPanel({
   contestId,
   attemptStatus,
@@ -54,7 +55,12 @@ export default function PlayerPanel({
         </p>
       )}
       {(attemptStatus === "submitted" || attemptStatus === "late") && (
-        <p>{attemptStatus === "late" ? "지각 제출로 답안을 냈습니다." : "답안을 냈습니다."}</p>
+        <p>
+          {attemptStatus === "late" ? "지각 제출로 답안을 냈습니다." : "답안을 냈습니다."}{" "}
+          <Link data-testid="my-answers-link" href={`/contests/${contestId}/my`}>
+            내 답안
+          </Link>
+        </p>
       )}
       <ResultMessage message={result} />
     </div>
