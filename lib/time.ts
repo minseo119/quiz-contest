@@ -8,7 +8,7 @@ const KST_FORMAT = new Intl.DateTimeFormat("ko-KR", {
   day: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
-  hour12: false,
+  hourCycle: "h23", // hour12:false는 런타임에 따라 자정을 「24:00」으로 쓸 수 있어 h23으로 고정 [허점 점검 1차 규칙 2]
 });
 
 /** DB에서 받은 시각(ISO 글 또는 Date)을 한국 시각 글로 바꾼다. 예: 「2026. 12. 15. 09:00」 */
