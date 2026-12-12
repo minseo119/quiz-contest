@@ -5,6 +5,8 @@ import { formatKst } from "@/lib/time";
 import { STATUS_LABEL, type ContestStatus } from "@/lib/contest";
 import { QUESTION_COLUMNS, type Question } from "@/lib/question";
 import OwnerPanel from "@/components/OwnerPanel";
+import PlayerPanel from "@/components/PlayerPanel";
+import { getSessionInfo } from "@/lib/auth";
 
 type ContestView = {
   id: string;
@@ -28,7 +30,10 @@ export default async function ContestPage({ params }: { params: Promise<{ id: st
   if (!UUID_RE.test(id)) notFound();
 
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("qz_contest_view", { p_contest_id: id });
+  const [{ profile }, { data, error }] = await Promise.all([
+    getSessionInfo(supabase),
+    supabase.rpc("qz_contest_view", { p_contest_id: id }),
+  ]);
   const contest = (data as ContestView[] | null)?.[0];
   if (error || !contest) notFound();
 
@@ -70,7 +75,10 @@ export default async function ContestPage({ params }: { params: Promise<{ id: st
         {contest.is_owner && <Link href={`/contests/${id}/attempts`}>응시 목록</Link>}
       </p>
 
-      {/* 응시자의 응시 시작(start-attempt)과 내 답안 링크는 T11·T12에서 더한다. */}
+      {/* 응시자에게만: 응시 시작 또는 이어 풀기. 역할이 없거나 출제자면 숨긴다. [설계 2.2] */}
+      {profile?.role === "player" && (
+        <PlayerPanel contestId={id} attemptStatus={contest.my_attempt_status} />
+      )}
 
       {contest.is_owner && (
         <OwnerPanel
