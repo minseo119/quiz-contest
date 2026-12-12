@@ -310,6 +310,86 @@ select pg_temp.ok((select count(*) = 5 from public.qz_questions where contest_id
 select pg_temp.ok((select count(*) = 1 from public.qz_contest_sources), '출제자1은 자기 대회 자료를 읽음');
 reset role;
 
+------------------------------------------------------------------------
+-- 허점 점검 1차의 고침 시험(005) [TEST-PLAN S-X8~S-X12, report/evidence/S-review-1.md]
+------------------------------------------------------------------------
+-- 시작 전 대회 c3(출제자1)
+select pg_temp.as_user('s1');
+insert into t_ids select 'c3', public.qz_create_contest('시험 대회 C3', to_char((now() + interval '1 day') at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI'), to_char((now() + interval '1 day 1 hour') at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI'));
+select public.qz_save_source(pg_temp.id('c3'), E'한라산은 남한에서 가장 높은 산이다.\n높이는 1947미터이다.');
+
+-- S-X8: 공백이 아닌 빈칸 문자로 승인 조건 우회 → 모두 막힘
+insert into t_ids select 'x_crit_tab', public.qz_save_question(pg_temp.id('c3'), null, '가장 높은 산은?', array['한라산','지리산','설악산','덕유산'], 1, E'\t', '높이는 1947미터이다.', '출처', 'manual');
+insert into t_ids select 'x_crit_ideo', public.qz_save_question(pg_temp.id('c3'), null, '가장 높은 산은?', array['한라산','지리산','설악산','덕유산'], 1, '　', '높이는 1947미터이다.', '출처', 'manual');
+insert into t_ids select 'x_src_tab', public.qz_save_question(pg_temp.id('c3'), null, '한라산 높이는?', array['1947미터','1708미터','1915미터','2744미터'], 1, null, '높이는 1947미터이다.', E'\t', 'manual');
+insert into t_ids select 'x_ev_nl', public.qz_save_question(pg_temp.id('c3'), null, '한라산 높이는?', array['1947미터','1708미터','1915미터','2744미터'], 1, null, E'\n', '출처', 'manual');
+insert into t_ids select 'x_ch_tab', public.qz_save_question(pg_temp.id('c3'), null, '한라산 높이는?', array['1947미터',E'1947미터\t','1915미터','2744미터'], 1, null, '높이는 1947미터이다.', '출처', 'manual');
+insert into t_ids select 'x_ch_ideo', public.qz_save_question(pg_temp.id('c3'), null, '한라산 높이는?', array['1947미터','　','1915미터','2744미터'], 1, null, '높이는 1947미터이다.', '출처', 'manual');
+select pg_temp.blocked(format($$select public.qz_approve_question(%L)$$, pg_temp.id('x_crit_tab')), '막힘: 최상급 표현에는 판단 기준이 필요함', 'S-X8 판단 기준 = 탭');
+select pg_temp.blocked(format($$select public.qz_approve_question(%L)$$, pg_temp.id('x_crit_ideo')), '막힘: 최상급 표현에는 판단 기준이 필요함', 'S-X8 판단 기준 = 전각 공백');
+select pg_temp.blocked(format($$select public.qz_approve_question(%L)$$, pg_temp.id('x_src_tab')), '막힘: 근거의 출처가 없음', 'S-X8 근거의 출처 = 탭');
+select pg_temp.blocked(format($$select public.qz_approve_question(%L)$$, pg_temp.id('x_ev_nl')), '막힘: 근거 문장이 자료에 없음', 'S-X8 근거 문장 = 줄바꿈 한 글자');
+select pg_temp.blocked(format($$select public.qz_approve_question(%L)$$, pg_temp.id('x_ch_tab')), '막힘: 선택지가 서로 같음', 'S-X8 선택지 「A」와 「A+탭」');
+select pg_temp.blocked(format($$select public.qz_approve_question(%L)$$, pg_temp.id('x_ch_ideo')), '막힘: 선택지가 서로 같음', 'S-X8 선택지 하나 = 전각 공백');
+select pg_temp.blocked(format($$select public.qz_save_question(%L, null, E'\t　\n', array['a','b','c','d'], 1, null, null, null, 'manual')$$, pg_temp.id('c3')), '막힘: 문항 본문이 비어 있음', '본문 = 탭·전각 공백·줄바꿈');
+select pg_temp.blocked(format($$select public.qz_save_source(%L, E'\n　\t')$$, pg_temp.id('c3')), '막힘: 자료가 비어 있음', '자료 = 줄바꿈·전각 공백·탭');
+
+-- S-X9: 자료에 있는 문장을 앞뒤 줄바꿈·전각 공백과 함께 근거로 → 승인됨. 정상 문항도 승인됨
+insert into t_ids select 'x_ev_wrap', public.qz_save_question(pg_temp.id('c3'), null, '한라산 높이는?', array['1947미터','1708미터','1915미터','2744미터'], 1, null, E'\n높이는 1947미터이다.\n', '출처', 'manual');
+insert into t_ids select 'x_ev_ideo', public.qz_save_question(pg_temp.id('c3'), null, '한라산 높이(미터)는?', array['1947','1708','1915','2744'], 1, null, E'　높이는 1947미터이다.\t', '출처', 'manual');
+insert into t_ids select 'x_ok', public.qz_save_question(pg_temp.id('c3'), null, '남한에서 가장 높은 산은?', array['한라산','지리산','설악산','덕유산'], 1, '해발 높이, 이 자료 기준', '한라산은 남한에서 가장 높은 산이다.', '시험 자료', 'manual');
+select public.qz_approve_question(pg_temp.id('x_ev_wrap'));
+select public.qz_approve_question(pg_temp.id('x_ev_ideo'));
+select public.qz_approve_question(pg_temp.id('x_ok'));
+select pg_temp.ok((select count(*) = 3 from public.qz_questions where id in (pg_temp.id('x_ev_wrap'), pg_temp.id('x_ev_ideo'), pg_temp.id('x_ok')) and approved), 'S-X9 앞뒤 줄바꿈·전각 공백 근거와 정상 문항은 승인됨');
+-- 자료를 다시 저장해도(근거는 그대로 있음) 승인이 유지된다
+select public.qz_save_source(pg_temp.id('c3'), E'한라산은 남한에서 가장 높은 산이다.\n높이는 1947미터이다.');
+select pg_temp.ok((select approved from public.qz_questions where id = pg_temp.id('x_ev_wrap')), '자료 재저장 뒤 앞뒤 줄바꿈 근거 문항의 승인 유지');
+
+-- S-X11: 길이 상한
+select pg_temp.blocked(format($$select public.qz_save_source(%L, repeat('가', 20001))$$, pg_temp.id('c3')), '막힘: 자료는 20000자 이하여야 함', 'S-X11 자료 20001자');
+select pg_temp.blocked(format($$select public.qz_save_question(%L, null, repeat('가', 1001), array['a','b','c','d'], 1, null, null, null, 'manual')$$, pg_temp.id('c3')), '막힘: 문항 본문은 1000자 이하여야 함', 'S-X11 본문 1001자');
+select pg_temp.blocked(format($$select public.qz_save_question(%L, null, '본문', array[repeat('가', 301),'b','c','d'], 1, null, null, null, 'manual')$$, pg_temp.id('c3')), '막힘: 선택지는 300자 이하여야 함', 'S-X11 선택지 301자');
+select pg_temp.blocked(format($$select public.qz_save_question(%L, null, '본문', array['a','b','c','d'], 1, repeat('가', 2001), null, null, 'manual')$$, pg_temp.id('c3')), '막힘: 판단 기준은 2000자 이하여야 함', 'S-X11 판단 기준 2001자');
+select pg_temp.blocked(format($$select public.qz_save_question(%L, null, '본문', array['a','b','c','d'], 1, null, repeat('가', 2001), null, 'manual')$$, pg_temp.id('c3')), '막힘: 근거 문장은 2000자 이하여야 함', 'S-X11 근거 2001자');
+select pg_temp.blocked(format($$select public.qz_save_question(%L, null, '본문', array['a','b','c','d'], 1, null, null, repeat('가', 301), 'manual')$$, pg_temp.id('c3')), '막힘: 근거의 출처는 300자 이하여야 함', 'S-X11 출처 301자');
+select public.qz_save_source(pg_temp.id('c3'), repeat('가', 19900) || E'\n한라산은 남한에서 가장 높은 산이다.\n높이는 1947미터이다.');
+select pg_temp.ok((select char_length(source_text) <= 20000 and char_length(source_text) > 19900 from public.qz_contest_sources where contest_id = pg_temp.id('c3')), 'S-X11 자료 20000자 이하는 저장됨');
+
+-- S-X12: 같은 문항 ID를 대소문자만 바꿔 두 번 → 「막힘」 (진행 중 대회 c4, 응시자4)
+reset role;
+with t as (
+  insert into public.qz_contests (setter_id, title, starts_at, ends_at)
+  values (pg_temp.id('s1'), '시험 대회 C4', now() - interval '1 minute', now() + interval '30 minutes') returning id)
+insert into t_ids select 'x_c4', id from t;
+insert into public.qz_questions (contest_id, body, choices, correct_choice, approved, evidence, evidence_source, origin)
+select pg_temp.id('x_c4'), '시험 문항 ' || n, array['가','나','다','라'], 1, true, 'e', 's', 'manual' from generate_series(1, 5) n;
+select pg_temp.as_user('p4');
+insert into t_ids select 'x_a', public.qz_start_attempt(pg_temp.id('x_c4'));
+insert into t_ids select 'x_aq', question_id from public.qz_attempt_items where attempt_id = pg_temp.id('x_a') order by position limit 1;
+select pg_temp.blocked(format($$select public.qz_submit_attempt(%L, %L::jsonb)$$, pg_temp.id('x_a'),
+  jsonb_build_object(lower(pg_temp.id('x_aq')::text), 1, upper(pg_temp.id('x_aq')::text), 2)::text), '막힘: 같은 문항의 답이 두 번 있음', 'S-X12 같은 문항 ID 대소문자 두 번');
+select pg_temp.ok((select submitted_at is null from public.qz_attempts where id = pg_temp.id('x_a')), 'S-X12 막힌 뒤 응시는 미제출 그대로');
+select pg_temp.ok((public.qz_submit_attempt(pg_temp.id('x_a'), jsonb_build_object(upper(pg_temp.id('x_aq')::text), 1)) ->> 'status') = 'submitted', '대문자 문항 ID 한 번은 정상 제출');
+
+-- S-X10: setter_id를 읽을 수 없음, 보조 함수 qz_trim 직접 호출 불가
+set local role authenticated;
+select pg_temp.blocked('select setter_id from public.qz_contests', 'permission denied', 'S-X10 로그인 사용자 setter_id 읽기');
+select pg_temp.blocked($$select public.qz_trim(' a ')$$, 'permission denied', 'qz_trim 직접 호출(S-W12)');
+select pg_temp.ok((select count(*) >= 1 from (select id, title, starts_at, ends_at from public.qz_contests) t), '로그인 사용자는 setter_id 밖의 대회 열을 읽음');
+select pg_temp.as_user('s1');
+select pg_temp.ok((select count(*) = 3 from public.qz_questions where contest_id = pg_temp.id('c3') and approved), '정책 바꾼 뒤에도 출제자1은 자기 대회 문항을 읽음');
+select pg_temp.as_user('s2');
+select pg_temp.ok((select count(*) = 0 from public.qz_questions where contest_id = pg_temp.id('c3')), '정책 바꾼 뒤에도 출제자2는 남의 대회 문항을 못 읽음');
+select pg_temp.ok((select count(*) = 0 from public.qz_contest_sources where contest_id = pg_temp.id('c3')), '정책 바꾼 뒤에도 출제자2는 남의 대회 자료를 못 읽음');
+reset role;
+set local role anon;
+select pg_temp.as_user(null);
+select pg_temp.blocked('select setter_id from public.qz_contests', 'permission denied', 'S-X10 외부인 setter_id 읽기');
+select pg_temp.blocked('select * from public.qz_contests', 'permission denied', 'S-X10 외부인 select *');
+select pg_temp.ok((select count(*) >= 1 from (select id, title from public.qz_contests) t), '외부인은 setter_id 밖의 대회 열을 읽음');
+reset role;
+
 select '모든 시험 통과' as result;
 
 rollback;

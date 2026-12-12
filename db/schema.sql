@@ -4,9 +4,12 @@
 --   pg_policies, information_schema.role_table_grants, pg_get_functiondef)를 조회해 SQL 글로 내보냈다.
 --   내보낸 글을 고치지 않고 옮겼다. 다만 「테이블 권한」 절은 처음 내보낸 글이 테이블마다 grant 뒤에
 --   revoke가 오는 순서(그대로 실행하면 읽기 권한까지 회수됨)여서, revoke → grant 순서로 다시 내보낸 글로 바꿨다.
--- 확인: 이 파일을 빈 로컬 Postgres 16(auth 스키마 흉내)에 적용한 뒤, 함수·제약·정책·열 정의의 md5 68개가
---   Supabase와 모두 같았고, tests/db/functions.sql 94개 항목이 통과했다.
--- 내보낸 때: 2026-12-12, db/migrations/001~004를 적용한 직후(마이그레이션 버전 20261211164645~20261212115742)
+-- 확인: 이 파일을 빈 로컬 Postgres 16(auth 스키마 흉내)에 적용한 뒤, 함수 22개의 정의·실행 권한과 정책 7개,
+--   테이블·열 권한의 md5가 Supabase와 모두 같았고, tests/db/functions.sql이 「모든 시험 통과」로 끝났다.
+-- 내보낸 때: 2026-12-13(한국 시각), db/migrations/001~005를 적용한 직후(마이그레이션 버전 20261211164645~20261212182243)
+--   005에서 바뀐 것: qz_contests는 열 단위 권한(setter_id 제외), 보조 함수 qz_trim·qz_is_contest_owner 추가.
+--   정책 2개가 qz_is_contest_owner를 쓰므로 「RLS 정책」 절을 함수 절 뒤로 옮겼다.
+--   qz_trim의 정규식에는 NBSP·전각 공백 같은 보이지 않는 문자가 글자 그대로 들어 있다(DB에 저장된 그대로).
 -- 적용 순서: 이 파일은 위에서 아래로 실행한다. 이름 앞에 public.이 없는 참조가 있으므로 search_path에 public이 있어야 한다.
 --   (Supabase SQL 편집기의 기본 설정이 그렇다.) auth.users와 auth.uid()는 Supabase가 제공한다.
 -- 마감 판(태그 final)에서 다시 내보내 이 파일을 갱신한다.
@@ -127,8 +130,8 @@ alter table public.qz_responses enable row level security;
 revoke all on table public.qz_profiles from anon, authenticated;
 grant select on table public.qz_profiles to authenticated;
 revoke all on table public.qz_contests from anon, authenticated;
-grant select on table public.qz_contests to anon;
-grant select on table public.qz_contests to authenticated;
+grant select (id, title, starts_at, ends_at, created_at) on table public.qz_contests to anon;
+grant select (id, title, starts_at, ends_at, created_at) on table public.qz_contests to authenticated;
 revoke all on table public.qz_contest_sources from anon, authenticated;
 grant select on table public.qz_contest_sources to authenticated;
 revoke all on table public.qz_questions from anon, authenticated;
@@ -139,44 +142,6 @@ revoke all on table public.qz_attempt_items from anon, authenticated;
 grant select on table public.qz_attempt_items to authenticated;
 revoke all on table public.qz_responses from anon, authenticated;
 grant select on table public.qz_responses to authenticated;
-
--- ===== RLS 정책 =====
-
-create policy qz_profiles_select_own on public.qz_profiles
-  as permissive for select to authenticated
-  using ((user_id = ( SELECT auth.uid() AS uid)));
-
-create policy qz_contests_select_all on public.qz_contests
-  as permissive for select to anon, authenticated
-  using (true);
-
-create policy qz_contest_sources_select_owner on public.qz_contest_sources
-  as permissive for select to authenticated
-  using ((EXISTS ( SELECT 1
-   FROM qz_contests c
-  WHERE ((c.id = qz_contest_sources.contest_id) AND (c.setter_id = ( SELECT auth.uid() AS uid))))));
-
-create policy qz_questions_select_owner on public.qz_questions
-  as permissive for select to authenticated
-  using ((EXISTS ( SELECT 1
-   FROM qz_contests c
-  WHERE ((c.id = qz_questions.contest_id) AND (c.setter_id = ( SELECT auth.uid() AS uid))))));
-
-create policy qz_attempts_select_own on public.qz_attempts
-  as permissive for select to authenticated
-  using ((player_id = ( SELECT auth.uid() AS uid)));
-
-create policy qz_attempt_items_select_own on public.qz_attempt_items
-  as permissive for select to authenticated
-  using ((EXISTS ( SELECT 1
-   FROM qz_attempts a
-  WHERE ((a.id = qz_attempt_items.attempt_id) AND (a.player_id = ( SELECT auth.uid() AS uid))))));
-
-create policy qz_responses_select_own on public.qz_responses
-  as permissive for select to authenticated
-  using ((EXISTS ( SELECT 1
-   FROM qz_attempts a
-  WHERE ((a.id = qz_responses.attempt_id) AND (a.player_id = ( SELECT auth.uid() AS uid))))));
 
 -- ===== DB 함수와 실행 권한 =====
 
@@ -227,7 +192,8 @@ begin
   if not found or v_contest.setter_id is distinct from auth.uid() then
     raise exception '막힘: 자기 대회가 아님';
   end if;
-  if now() >= v_contest.starts_at then
+  -- now()는 트랜잭션이 시작된 시각이라, 잠금을 기다리는 사이 시작 시각이 지날 수 있다.
+  if clock_timestamp() >= v_contest.starts_at then
     raise exception '막힘: 대회가 이미 시작됨';
   end if;
   return v_contest;
@@ -265,6 +231,22 @@ $function$
 ;
 revoke all on function qz_require_role(text) from public, anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public.qz_trim(p_text text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select regexp_replace(
+    coalesce(p_text, ''),
+    '^[[:space:]   -​    　﻿]+|[[:space:]   -​    　﻿]+$',
+    '',
+    'g'
+  );
+$function$
+;
+revoke all on function qz_trim(text) from public, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.qz_approve_question(p_question_id uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -275,6 +257,7 @@ declare
   v_contest_id uuid;
   v_q          public.qz_questions;
   v_source     text;
+  v_evidence   text;
 begin
   perform public.qz_require_role('setter');
   select q.contest_id into v_contest_id from public.qz_questions q where q.id = p_question_id;
@@ -291,25 +274,25 @@ begin
   -- 1. 최상급 표현에는 판단 기준
   if (public.qz_has_superlative(v_q.body)
       or exists (select 1 from unnest(v_q.choices) as ch(t) where public.qz_has_superlative(ch.t)))
-     and btrim(coalesce(v_q.criterion, '')) = '' then
+     and public.qz_trim(v_q.criterion) = '' then
     raise exception '막힘: 최상급 표현에는 판단 기준이 필요함';
   end if;
 
-  -- 2. 근거 문장이 자료에 글자 그대로 있어야 함
+  -- 2. 근거 문장(앞뒤 공백 문자를 지운 것)이 자료에 글자 그대로 있어야 함
+  v_evidence := public.qz_trim(v_q.evidence);
   select s.source_text into v_source from public.qz_contest_sources s where s.contest_id = v_q.contest_id;
-  if btrim(coalesce(v_q.evidence, '')) = '' or v_source is null
-     or strpos(v_source, btrim(v_q.evidence)) = 0 then
+  if v_evidence = '' or v_source is null or strpos(v_source, v_evidence) = 0 then
     raise exception '막힘: 근거 문장이 자료에 없음';
   end if;
 
   -- 3. 근거의 출처
-  if btrim(coalesce(v_q.evidence_source, '')) = '' then
+  if public.qz_trim(v_q.evidence_source) = '' then
     raise exception '막힘: 근거의 출처가 없음';
   end if;
 
-  -- 4. 선택지 4개가 비어 있지 않고 서로 다름
-  if exists (select 1 from unnest(v_q.choices) as ch(t) where btrim(coalesce(ch.t, '')) = '')
-     or (select count(distinct btrim(ch.t)) from unnest(v_q.choices) as ch(t)) <> 4 then
+  -- 4. 선택지 4개가 비어 있지 않고(앞뒤 공백 문자를 지운 뒤) 서로 다름
+  if exists (select 1 from unnest(v_q.choices) as ch(t) where public.qz_trim(ch.t) = '')
+     or (select count(distinct public.qz_trim(ch.t)) from unnest(v_q.choices) as ch(t)) <> 4 then
     raise exception '막힘: 선택지가 서로 같음';
   end if;
 
@@ -379,7 +362,7 @@ CREATE OR REPLACE FUNCTION public.qz_create_contest(p_title text, p_starts text,
  SET search_path TO ''
 AS $function$
 declare
-  v_title  text := btrim(coalesce(p_title, ''));
+  v_title  text := public.qz_trim(p_title);
   v_starts timestamptz;
   v_ends   timestamptz;
   v_id     uuid;
@@ -482,6 +465,21 @@ $function$
 ;
 revoke all on function qz_get_attempt(uuid) from public, anon, authenticated;
 grant execute on function qz_get_attempt(uuid) to authenticated;
+
+CREATE OR REPLACE FUNCTION public.qz_is_contest_owner(p_contest_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select exists (
+    select 1 from public.qz_contests c
+    where c.id = p_contest_id and c.setter_id = (select auth.uid())
+  );
+$function$
+;
+revoke all on function qz_is_contest_owner(uuid) from public, anon, authenticated;
+grant execute on function qz_is_contest_owner(uuid) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.qz_leaderboard(p_contest_id uuid)
  RETURNS TABLE(rank bigint, display_name text, score integer, elapsed integer)
@@ -615,7 +613,7 @@ declare
 begin
   perform public.qz_require_role('setter');
   perform public.qz_require_owner_before_start(p_contest_id);
-  if btrim(coalesce(p_body, '')) = '' then
+  if public.qz_trim(p_body) = '' then
     raise exception '막힘: 문항 본문이 비어 있음';
   end if;
   if p_choices is null or array_ndims(p_choices) is distinct from 1
@@ -627,6 +625,21 @@ begin
   end if;
   if v_origin not in ('manual', 'ai') then
     raise exception '막힘: 문항 출처 값이 틀림';
+  end if;
+  if char_length(p_body) > 1000 then
+    raise exception '막힘: 문항 본문은 1000자 이하여야 함';
+  end if;
+  if exists (select 1 from unnest(p_choices) as ch(t) where char_length(coalesce(ch.t, '')) > 300) then
+    raise exception '막힘: 선택지는 300자 이하여야 함';
+  end if;
+  if char_length(coalesce(p_criterion, '')) > 2000 then
+    raise exception '막힘: 판단 기준은 2000자 이하여야 함';
+  end if;
+  if char_length(coalesce(p_evidence, '')) > 2000 then
+    raise exception '막힘: 근거 문장은 2000자 이하여야 함';
+  end if;
+  if char_length(coalesce(p_evidence_source, '')) > 300 then
+    raise exception '막힘: 근거의 출처는 300자 이하여야 함';
   end if;
 
   if p_question_id is null then
@@ -663,8 +676,11 @@ AS $function$
 begin
   perform public.qz_require_role('setter');
   perform public.qz_require_owner_before_start(p_contest_id);
-  if btrim(coalesce(p_text, '')) = '' then
+  if public.qz_trim(p_text) = '' then
     raise exception '막힘: 자료가 비어 있음';
+  end if;
+  if char_length(p_text) > 20000 then
+    raise exception '막힘: 자료는 20000자 이하여야 함';
   end if;
 
   insert into public.qz_contest_sources (contest_id, source_text, updated_at)
@@ -677,7 +693,7 @@ begin
   set approved = false, updated_at = now()
   where q.contest_id = p_contest_id
     and q.approved
-    and (btrim(coalesce(q.evidence, '')) = '' or strpos(p_text, btrim(q.evidence)) = 0);
+    and (public.qz_trim(q.evidence) = '' or strpos(p_text, public.qz_trim(q.evidence)) = 0);
 end;
 $function$
 ;
@@ -740,6 +756,7 @@ declare
   v_contest public.qz_contests;
   v_count   integer;
   v_id      uuid;
+  v_now     timestamptz;
 begin
   perform public.qz_require_role('player');
   -- 출제자의 수정(for update)과 겹치지 않게 대회 행을 잠근다
@@ -750,7 +767,8 @@ begin
   if v_contest.setter_id = v_uid then
     raise exception '막힘: 자기 대회에는 응시할 수 없음';
   end if;
-  if now() < v_contest.starts_at or now() >= v_contest.ends_at then
+  v_now := clock_timestamp();
+  if v_now < v_contest.starts_at or v_now >= v_contest.ends_at then
     raise exception '막힘: 진행 중인 대회가 아님';
   end if;
   select count(*) into v_count from public.qz_questions q where q.contest_id = p_contest_id and q.approved;
@@ -799,6 +817,7 @@ declare
   v_key     text;
   v_value   jsonb;
   v_qid     uuid;
+  v_seen    uuid[] := '{}';
   v_now     timestamptz := now();
   v_late    boolean;
   v_score   integer;
@@ -819,13 +838,17 @@ begin
     raise exception '막힘: 답안 형식이 틀림';
   end if;
 
-  -- 답 검사: 그 응시의 문항만, 선택지 번호는 1~4
+  -- 답 검사: 그 응시의 문항만, 문항마다 1번만, 선택지 번호는 1~4
   for v_key, v_value in select e.key, e.value from jsonb_each(v_answers) as e loop
     begin
       v_qid := v_key::uuid;
     exception when invalid_text_representation then
       raise exception '막힘: 이 응시의 문항이 아님';
     end;
+    if v_qid = any(v_seen) then
+      raise exception '막힘: 같은 문항의 답이 두 번 있음';
+    end if;
+    v_seen := v_seen || v_qid;
     if not exists (select 1 from public.qz_attempt_items i
                    where i.attempt_id = v_attempt.id and i.question_id = v_qid) then
       raise exception '막힘: 이 응시의 문항이 아님';
@@ -869,7 +892,7 @@ CREATE OR REPLACE FUNCTION public.qz_update_contest(p_id uuid, p_title text, p_s
  SET search_path TO ''
 AS $function$
 declare
-  v_title  text := btrim(coalesce(p_title, ''));
+  v_title  text := public.qz_trim(p_title);
   v_starts timestamptz;
   v_ends   timestamptz;
 begin
@@ -895,3 +918,37 @@ $function$
 ;
 revoke all on function qz_update_contest(uuid,text,text,text) from public, anon, authenticated;
 grant execute on function qz_update_contest(uuid,text,text,text) to authenticated;
+
+-- ===== RLS 정책 (qz_is_contest_owner를 쓰므로 함수 뒤에 둔다) =====
+
+create policy qz_profiles_select_own on public.qz_profiles
+  as permissive for select to authenticated
+  using ((user_id = ( SELECT auth.uid() AS uid)));
+
+create policy qz_contests_select_all on public.qz_contests
+  as permissive for select to anon, authenticated
+  using (true);
+
+create policy qz_contest_sources_select_owner on public.qz_contest_sources
+  as permissive for select to authenticated
+  using (qz_is_contest_owner(contest_id));
+
+create policy qz_questions_select_owner on public.qz_questions
+  as permissive for select to authenticated
+  using (qz_is_contest_owner(contest_id));
+
+create policy qz_attempts_select_own on public.qz_attempts
+  as permissive for select to authenticated
+  using ((player_id = ( SELECT auth.uid() AS uid)));
+
+create policy qz_attempt_items_select_own on public.qz_attempt_items
+  as permissive for select to authenticated
+  using ((EXISTS ( SELECT 1
+   FROM qz_attempts a
+  WHERE ((a.id = qz_attempt_items.attempt_id) AND (a.player_id = ( SELECT auth.uid() AS uid))))));
+
+create policy qz_responses_select_own on public.qz_responses
+  as permissive for select to authenticated
+  using ((EXISTS ( SELECT 1
+   FROM qz_attempts a
+  WHERE ((a.id = qz_responses.attempt_id) AND (a.player_id = ( SELECT auth.uid() AS uid))))));

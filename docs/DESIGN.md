@@ -295,13 +295,14 @@ erDiagram
 | 테이블 | GRANT | RLS 정책 (SELECT만) | 까닭 |
 |---|---|---|---|
 | `qz_profiles` | `authenticated`: SELECT | 자기 행만: `user_id = auth.uid()` | 다른 사람의 프로필은 순위표 함수로만 [PRD R-VIS-9] |
-| `qz_contests` | `anon`, `authenticated`: SELECT | 모든 행 | 외부인도 대회 목록·대회 화면을 봄 [공고 §2.1] |
-| `qz_contest_sources` | `authenticated`: SELECT | 그 대회의 출제자만: `exists(contest.setter_id = auth.uid())` | 자료는 출제자만 [PRD 4.3] |
-| `qz_questions` | `authenticated`: SELECT | 그 대회의 출제자만 | 정답·초안·근거는 출제자만 [공고 §2.3-1] |
+| `qz_contests` | `anon`, `authenticated`: SELECT(`id`, `title`, `starts_at`, `ends_at`, `created_at`만. `setter_id`는 뺌) | 모든 행 | 외부인도 대회 목록·대회 화면을 봄 [공고 §2.1]. 출제자의 사용자 번호는 내보내지 않음(migration 005) |
+| `qz_contest_sources` | `authenticated`: SELECT | 그 대회의 출제자만: `qz_is_contest_owner(contest_id)` | 자료는 출제자만 [PRD 4.3] |
+| `qz_questions` | `authenticated`: SELECT | 그 대회의 출제자만: `qz_is_contest_owner(contest_id)` | 정답·초안·근거는 출제자만 [공고 §2.3-1] |
 | `qz_attempts` | `authenticated`: SELECT | 자기 응시만: `player_id = auth.uid()` | 출제자는 응시 목록 함수로 |
 | `qz_attempt_items` | `authenticated`: SELECT | 자기 응시의 행만 | |
 | `qz_responses` | `authenticated`: SELECT | 자기 응시의 행만 | 남의 답안 금지 [공고 §2.3-3] |
 
+- `qz_is_contest_owner(contest_id)`는 `SECURITY DEFINER` 함수로, 호출자가 그 대회의 출제자인지만 돌려준다. 로그인 사용자가 `setter_id` 열을 읽을 수 없어서 정책 안의 비교를 이 함수로 한다.
 - 응시자가 자기 `qz_responses`를 읽어도 정답이나 맞고 틀림은 들어 있지 않다(정답은 `qz_questions`에 있고, 응시자는 못 읽음).
 - `qz_attempts.score`는 응시자 자신이 읽을 수 있다. 「제출한 뒤 자기 점수를 바로 확인」[공고 §2.3-2]에 맞는다.
 
@@ -343,10 +344,13 @@ erDiagram
 
 | # | 검사 | 막을 때 `result` |
 |---|---|---|
-| 1 | 본문 또는 선택지 4개 중 하나에 최상급 표현이 있으면, `trim(criterion)`이 비어 있지 않아야 함 | `막힘: 최상급 표현에는 판단 기준이 필요함` |
-| 2 | `trim(evidence)`가 비어 있지 않고, 대회 자료(`qz_contest_sources.source_text`) 안에 **글자 그대로** 있어야 함 (`strpos(source_text, trim(evidence)) > 0`). 앞뒤 공백만 빼고, 문장 안의 공백·줄바꿈은 바꾸지 않음. 자료가 없으면 막음 | `막힘: 근거 문장이 자료에 없음` |
-| 3 | `trim(evidence_source)`가 비어 있지 않아야 함 | `막힘: 근거의 출처가 없음` |
-| 4 | 선택지 4개를 각각 `trim`한 값이 비어 있지 않고 서로 달라야 함 | `막힘: 선택지가 서로 같음` |
+| 1 | 본문 또는 선택지 4개 중 하나에 최상급 표현이 있으면, `qz_trim(criterion)`이 비어 있지 않아야 함 | `막힘: 최상급 표현에는 판단 기준이 필요함` |
+| 2 | `qz_trim(evidence)`가 비어 있지 않고, 대회 자료(`qz_contest_sources.source_text`) 안에 **글자 그대로** 있어야 함 (`strpos(source_text, qz_trim(evidence)) > 0`). 앞뒤 공백 문자만 빼고, 문장 안의 공백·줄바꿈은 바꾸지 않음. 자료가 없으면 막음 | `막힘: 근거 문장이 자료에 없음` |
+| 3 | `qz_trim(evidence_source)`가 비어 있지 않아야 함 | `막힘: 근거의 출처가 없음` |
+| 4 | 선택지 4개를 각각 `qz_trim`한 값이 비어 있지 않고 서로 달라야 함 | `막힘: 선택지가 서로 같음` |
+
+- `qz_trim`은 앞뒤의 공백 문자를 모두 지운다: 반각 공백, 탭·줄바꿈 등(`[[:space:]]`), NBSP(U+00A0), U+1680, U+2000~U+200B, U+2028·U+2029, U+202F, U+205F, 전각 공백(U+3000), BOM(U+FEFF). 탭이나 전각 공백만 넣어 조건을 피하지 못하게 하려는 것이다(migration 005, TEST-PLAN S-X8·S-X9).
+- 글 길이 상한(migration 005, S-X11): 자료 20,000자, 문항 본문 1,000자, 선택지 300자, 판단 기준 2,000자, 근거 문장 2,000자, 근거의 출처 300자. 넘으면 `막힘: … 이하여야 함`.
 
 ### 3.5 점수와 순위 계산
 
