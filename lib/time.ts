@@ -19,3 +19,21 @@ export function formatKst(value: string | Date): string {
   }
   return KST_FORMAT.format(date);
 }
+
+const KST_INPUT_PARTS = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** DB의 시각을 datetime-local 칸의 값(한국 시각, 예: 「2026-12-15T09:00」)으로 바꾼다. */
+export function toKstInput(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  const p = Object.fromEntries(KST_INPUT_PARTS.formatToParts(date).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
